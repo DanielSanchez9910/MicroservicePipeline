@@ -1,0 +1,52 @@
+trigger:
+  branches:
+    include: [dev, qa, uat, staging, prod]
+
+variables:
+  # CAMBIAR por los valores de su proyecto
+  dockerServiceConnection: 'NOMBRE_CONEXION_ACR'
+  azureServiceConnection: 'NOMBRE_CONEXION_AZURE'
+  resourceGroup: 'NOMBRE_GRUPO_RECURSOS'
+  aksCluster: 'NOMBRE_CLUSTER_AKS'
+  acrLoginServer: 'NOMBRE_ACR.azurecr.io'
+  imageRepository: 'users-microservice'
+  dockerfilePath: '$(Build.SourcesDirectory)/RUTA/Dockerfile'
+  tag: '$(Build.BuildId)'
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+stages:
+  - stage: Build
+    jobs:
+      - job: BuildAndPush
+        steps:
+          - task: Docker@2
+            inputs:
+              command: buildAndPush
+              containerRegistry: $(dockerServiceConnection)
+              repository: $(imageRepository)
+              dockerfile: $(dockerfilePath)
+              buildContext: $(Build.SourcesDirectory)
+              tags: $(tag)
+          - publish: $(Build.SourcesDirectory)/k8s
+            artifact: k8s
+
+  - stage: Test
+    dependsOn: Build
+    jobs:
+      - job: UnitTests
+        steps:
+          - task: UseDotNet@2
+            inputs:
+              version: '8.x'
+          - task: DotNetCoreCLI@2
+            displayName: Ejecutar pruebas
+            inputs:
+              command: test
+              projects: '**/*Tests.csproj'
+
+  - ${{ each env in split('dev,qa,uat,staging,prod', ',') }}:
+      - template: deploy-stage.yml
+        parameters:
+          env: ${{ env }}
